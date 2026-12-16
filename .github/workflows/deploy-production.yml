@@ -240,6 +240,7 @@ jobs:
           npm ci --omit=dev --ignore-scripts
 
           port="$(node --env-file=.env -e "process.stdout.write(process.env.PORT || '4280')")"
+          listen_host="$(node --env-file=.env -e "process.stdout.write(process.env.HOST || '127.0.0.1')")"
           public_url_env="$(node --env-file=.env -e "process.stdout.write(process.env.PUBLIC_URL || '')")"
           if [[ ! "$port" =~ ^[0-9]{1,5}$ ]] || (( 10#$port < 1 || 10#$port > 65535 )); then
             echo 'ERROR: PORT invalido en .env'
@@ -247,6 +248,10 @@ jobs:
           fi
           if [[ "$public_url_env" != "$public_url" ]]; then
             echo "ERROR: PUBLIC_URL debe ser $public_url en $source_dir/.env"
+            exit 1
+          fi
+          if [[ -z "$listen_host" || "$listen_host" == *://* || "$listen_host" == */* || "$listen_host" =~ [[:space:]] ]]; then
+            echo 'ERROR: HOST invalido en .env'
             exit 1
           fi
 
@@ -272,7 +277,7 @@ jobs:
             return 1
           }
 
-          wait_for_url "http://127.0.0.1:$port/health" 'health local' 30 '"ok":true'
+          wait_for_url "http://$listen_host:$port/health" 'health local' 30 '"ok":true'
           wait_for_url "${public_url}health" 'health publico' 10 '"ok":true'
           wait_for_url "$public_url" 'aplicacion publica' 10 '<title>Soporte Habekost</title>'
           sudo -n /usr/bin/systemctl status "$service_name" --no-pager

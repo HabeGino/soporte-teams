@@ -25,7 +25,7 @@ Use el environment de GitHub `production` si desea configurar aprobaciones o res
 ## Primera instalacion
 
 1. Crear `/opt/soporte-teams-poc/.env` en el VPS a partir de `.env.example`, con permisos `0600` y propietario `deploy`.
-2. Confirmar que `PUBLIC_URL=https://gestion.habekost.cl/soporte-poc/`, `PORT=4280` y `HOST=127.0.0.1`.
+2. Confirmar que `PUBLIC_URL=https://gestion.habekost.cl/soporte-poc/`, `PORT=4280` y `HOST=172.18.0.1`.
 3. Ejecutar manualmente el workflow con `instalar_infraestructura=true`.
 4. Si el workflow muestra la advertencia de Nginx, agregar dentro del server HTTPS de `gestion.habekost.cl`:
 
