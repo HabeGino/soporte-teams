@@ -4,11 +4,14 @@ import {startNotifications} from './notifications.js';
 import {createRemoteJWKSet,jwtVerify} from 'jose';
 const {PORT=4280,ENTRA_TENANT_ID:tenant,ENTRA_CLIENT_ID:client,DATABASE_URL}=process.env;
 const guid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const iamBase=(process.env.IAM_BASE_URL||process.env.IAM_URL||process.env.IAM_API_BASE_URL||'').trim().replace(/\/+$/,'');
+const iamCredential=(process.env.IAM_SERVICE_TOKEN||process.env.IAM_CREDENTIAL||process.env.IAM_API_KEY||process.env.IAM_TOKEN||'').trim();
+const iamEnabled=Boolean(iamBase&&iamCredential);
 if (![tenant,client].every(x=>guid.test(x??'') && !/^0{8}-/.test(x)) || !DATABASE_URL) throw Error('Configura .env');
 const seededAgents=Object.entries(JSON.parse(process.env.AGENTS_JSON||'{}')).map(([oid,name])=>[oid.toLowerCase(),String(name)]);
 const requesters=new Set((process.env.REQUESTER_OIDS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean));
 const adminOids=new Set((process.env.ADMIN_OIDS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean));
-if(!requesters.size||![...seededAgents.map(([oid])=>oid),...requesters,...adminOids].every(x=>guid.test(x)&&!/^0{8}-/.test(x))) throw Error('Configura los Object IDs de prueba');
+if((!iamEnabled&&!requesters.size)||![...seededAgents.map(([oid])=>oid),...requesters,...adminOids].filter(Boolean).every(x=>guid.test(x)&&!/^0{8}-/.test(x))) throw Error('Configura los Object IDs de prueba');
 const jwks=createRemoteJWKSet(new URL(`https://login.microsoftonline.com/${tenant}/discovery/v2.0/keys`));
 const pool=new pg.Pool({connectionString:DATABASE_URL});
 const statuses=['Recibida','Asignada','En atención','Esperando al solicitante','En espera externa','Programada','Resuelta','Cerrada','Rechazada','Cancelada'];
@@ -202,6 +205,19 @@ app.use((req,res,next)=>{res.setHeader('Content-Security-Policy',"default-src 's
 app.use(express.json({limit:'12mb'}));
 app.get('/health',(req,res)=>res.json({ok:true}));
 app.use(express.static('public'));
+async function verifyIamAccess(email){
+ const url=`${iamBase}/iam/api/integrations/auth/access/verify`;
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),8000);
+ try{
+  const r=await fetch(url,{method:'POST',headers:{Authorization:`Bearer ${iamCredential}`,'Content-Type':'application/json'},body:JSON.stringify({email}),signal:controller.signal});
+  if(!r.ok) return {authorized:false};
+  const data=await r.json().catch(()=>null);
+  if(!data||typeof data.authorized!=='boolean') return {authorized:false};
+  return data;
+ }catch{return {authorized:false};}
+ finally{clearTimeout(timer);}
+}
 app.use('/api',async(req,res,next)=>{
  res.setHeader('Cache-Control','no-store');
  try{
@@ -210,9 +226,29 @@ app.use('/api',async(req,res,next)=>{
   const {payload:p}=await jwtVerify(token,jwks,{issuer:`https://login.microsoftonline.com/${tenant}/v2.0`,audience:client,algorithms:['RS256'],requiredClaims:['exp','iat','oid','tid']});
   if(p.tid!==tenant||p.ver!=='2.0'||!String(p.scp||'').split(' ').includes('access_as_user')||!guid.test(p.oid)) return res.status(403).json({error:'Token sin permisos'});
   const oid=p.oid.toLowerCase();
-  const row=users.get(oid);
+  const tokenEmail=typeof p.preferred_username==='string'?p.preferred_username:(typeof p.email==='string'?p.email:(typeof p.upn==='string'?p.upn:null));
+  let row=users.get(oid);
+  const email=(tokenEmail||row?.email||'').trim().toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(403).json({error:'Cuenta no autorizada'});
+  if(iamEnabled){
+   const iam=await verifyIamAccess(email);
+   if(iam?.authorized!==true) return res.status(403).json({error:'Cuenta no autorizada'});
+   const u=iam.user&&typeof iam.user==='object'?iam.user:{};
+   const iamEmail=typeof u.email==='string'&&u.email?u.email.trim().toLowerCase():email;
+   const iamName=[u.firstName,u.lastName].filter(v=>typeof v==='string'&&v.trim()).join(' ').trim()||row?.name||p.name||p.preferred_username||'';
+   const roles=Array.isArray(iam.roles)?iam.roles.map(v=>String(v).toLowerCase()):[];
+   const roleAgent=roles.some(r=>/agent|developer|support|staff/.test(r));
+   const roleAdmin=roles.some(r=>/admin/.test(r));
+   if(!row){
+    await pool.query('INSERT INTO support_users(oid,name,email,is_agent,is_admin) VALUES($1,$2,$3,$4,$5) ON CONFLICT (oid) DO NOTHING',[oid,iamName,iamEmail,roleAgent,roleAdmin]);
+   }else{
+    await pool.query('UPDATE support_users SET name=COALESCE(NULLIF($1,\'\'),name),email=COALESCE(NULLIF($2,\'\'),email),is_agent=is_agent OR $3,is_admin=is_admin OR $4,updated_at=now() WHERE oid=$5',[iamName,iamEmail,roleAgent,roleAdmin,oid]);
+   }
+   await loadUsers();
+   row=users.get(oid);
+  }
   if(!row||!row.enabled) return res.status(403).json({error:'Cuenta no autorizada'});
-  req.user={oid,name:p.name||row.name||p.preferred_username||oid,email:p.preferred_username||row.email||null,agent:row.is_agent,admin:row.is_admin};
+  req.user={oid,name:p.name||row.name||p.preferred_username||oid,email:email||row.email||null,agent:row.is_agent,admin:row.is_admin};
   next();
  }catch{return res.status(401).json({error:'Token inválido o expirado'});}
 });
