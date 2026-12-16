@@ -16,6 +16,9 @@ Variables opcionales (los valores por defecto coinciden con los archivos de infr
 
 - `VPS_SOURCE_DIR=/opt/soporte-teams-poc`
 - `VPS_SERVICE_NAME=soporte-teams-poc.service`
+- `VPS_SSH_PORT=22` (cambiar si el servidor SSH utiliza otro puerto)
+
+`VPS_HOST` debe contener solamente el hostname o la IP. No incluir `https://`, el usuario, el puerto ni una ruta.
 
 Use el environment de GitHub `production` si desea configurar aprobaciones o restringir los secrets.
 
