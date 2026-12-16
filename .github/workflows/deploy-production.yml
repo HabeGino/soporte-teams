@@ -158,6 +158,18 @@ jobs:
 
           mkdir -p "$source_dir/public" "$source_dir/teams" "$source_dir/deploy/nginx" "$source_dir/deploy/systemd"
           test -w "$source_dir" || { echo "ERROR: $source_dir no es escribible"; exit 1; }
+          for writable_dir in \
+            "$source_dir/public" \
+            "$source_dir/teams" \
+            "$source_dir/deploy" \
+            "$source_dir/deploy/nginx" \
+            "$source_dir/deploy/systemd"; do
+            if [[ ! -w "$writable_dir" ]]; then
+              ls -ld "$writable_dir"
+              echo "ERROR: $writable_dir no es escribible por $(whoami). Corrija su propietario antes de desplegar."
+              exit 1
+            fi
+          done
           test -f "$source_dir/.env" || { echo "ERROR: falta $source_dir/.env"; exit 1; }
 
           if [[ "${{ github.event_name == 'workflow_dispatch' && inputs.instalar_infraestructura }}" != 'true' ]]; then
@@ -168,10 +180,13 @@ jobs:
       - name: Copiar aplicacion al VPS
         run: |
           set -euo pipefail
-          rsync -az --delete public/ "$VPS_USER@$VPS_HOST:$VPS_SOURCE_DIR/public/"
-          rsync -az --delete teams/ "$VPS_USER@$VPS_HOST:$VPS_SOURCE_DIR/teams/"
-          rsync -az --delete deploy/ "$VPS_USER@$VPS_HOST:$VPS_SOURCE_DIR/deploy/"
-          rsync -az \
+          # El runner y el VPS tienen grupos distintos. No intentar preservar
+          # propietario, grupo ni permisos del runner en el destino.
+          rsync_options=(-rz --no-owner --no-group --no-perms)
+          rsync "${rsync_options[@]}" --delete public/ "$VPS_USER@$VPS_HOST:$VPS_SOURCE_DIR/public/"
+          rsync "${rsync_options[@]}" --delete teams/ "$VPS_USER@$VPS_HOST:$VPS_SOURCE_DIR/teams/"
+          rsync "${rsync_options[@]}" --delete deploy/ "$VPS_USER@$VPS_HOST:$VPS_SOURCE_DIR/deploy/"
+          rsync "${rsync_options[@]}" \
             package.json package-lock.json server.js client.js notifications.js \
             "$VPS_USER@$VPS_HOST:$VPS_SOURCE_DIR/"
 
