@@ -1,3 +1,26 @@
+# Actualización 1.3.0 — Ciclo de vida, responsabilidades e indicadores
+
+1. Copiar el código nuevo, luego `npm install` y `npm run build`.
+2. Al arrancar se crean o migran tablas y columnas: estados nuevos (los `Pendiente` pasan a `Recibida`), usuarios y perfiles en `support_users` (se migran los responsables actuales), campos configurables, plazos y reglas de notificación, mensajes, vínculos, subtareas, registro de horas, historial de estados y base de conocimiento. El historial y las imágenes anteriores se conservan.
+3. Opcional: agregar `ADMIN_OIDS` en `.env` con los Object IDs de administradores. Si queda vacío, los responsables de la semilla pasan a ser administradores. Los desarrolladores pueden coexistir con administradores.
+4. Empaquetar y cargar la versión 1.3.0: `npm run package:teams`. El manifiesto agrega los tipos de notificación nuevos; hay que actualizar la app en Teams y volver a consentir si Teams lo pide.
+5. No cambian el registro Entra ni el alcance `access_as_user`.
+
+Resumen funcional:
+
+- **Ciclo de vida:** estados Recibida, Asignada, En atención, Esperando al solicitante, En espera externa, Programada, Resuelta, Cerrada, Rechazada y Cancelada. Rechazo y cancelación exigen motivo; las solicitudes cerradas no admiten mensajes salvo reapertura.
+- **Próxima acción:** cada solicitud guarda responsable del ticket, responsable de la próxima acción (incluido el solicitante), detalle y fecha límite. Una solicitud de información o de prueba pasa a `Esperando al solicitante` y la respuesta del solicitante devuelve la acción al desarrollador.
+- **Trazabilidad:** la solicitud original no se edita ni se elimina; los mensajes no se modifican; cada cambio queda en el historial con autor y fecha; las notas internas solo las ve informática; las imágenes se pueden adjuntar al crear y durante toda la atención.
+- **Comunicación:** comentario informativo, solicitud de información, solicitud de prueba, solicitud de validación, comunicación de resolución, respuesta del solicitante y nota interna. El solicitante puede aceptar la solución para cerrar la solicitud.
+- **Clasificación:** tipo, aplicación, módulo, contrato, departamento, impacto, urgencia del solicitante, prioridad definida por informática, fecha comprometida y causa raíz. El administrador decide en Configuración qué atributos se solicitan al crear.
+- **Vistas:** el solicitante tiene Mis solicitudes, Pendientes de mi respuesta, Pendientes de validación e Historial. El desarrollador tiene Bandeja, Sin asignar, Mis solicitudes, Pendientes de mi acción, Esperando a usuarios, Programadas e Indicadores.
+- **Notificaciones:** solicitud de acción, respuesta del solicitante, recordatorios y vencimientos de acciones pendientes y fechas comprometidas, validación pendiente, reapertura e incidentes críticos. Los plazos y cada regla se configuran en Administración > Configuración.
+- **Gestión avanzada:** solicitudes relacionadas, subtareas, registro de horas, reapertura, base de conocimiento y marca Derivada a desarrollo. La encuesta de satisfacción no se implementa en esta versión.
+- **Indicadores:** recibidas, resueltas y pendientes; tiempo de primera respuesta y de resolución; espera del solicitante y atención efectiva; cumplimiento de fechas; antigüedad; horas por aplicación, contrato y desarrollador; incidentes recurrentes; porcentaje de reabiertas; acciones y fechas vencidas.
+- **Administración:** perfil Administrador para usuarios y perfiles, aplicaciones, atributos solicitados, plazos y reglas de notificación.
+
+Diagnóstico de recordatorios: los avisos automáticos se encolan con clave única en `ticket_notifications.dedupe_key`; revisar `last_error` si Graph rechaza el envío.
+
 # Actualización 1.2.0 — Responsables, aplicaciones e ícono
 
 Incluye la interfaz compacta orientada al usuario, el mantenedor de Responsables y Aplicaciones, la selección de aplicación al crear una solicitud y el ícono con los colores de la bandera alemana.
