@@ -1,0 +1,9 @@
+<component name="libraryTable">
+  <library name="teams-app">
+    <CLASSES>
+      <root url="jar://$PROJECT_DIR$/teams-app.zip!/" />
+    </CLASSES>
+    <JAVADOC />
+    <SOURCES />
+  </library>
+</component>

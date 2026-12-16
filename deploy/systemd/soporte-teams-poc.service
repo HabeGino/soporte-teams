@@ -1,0 +1,17 @@
+[Unit]
+Description=Soporte Habekost POC
+After=network.target
+
+[Service]
+Type=simple
+User=deploy
+WorkingDirectory=/opt/soporte-teams-poc
+Environment=NODE_ENV=production
+EnvironmentFile=/opt/soporte-teams-poc/.env
+ExecStart=/usr/bin/node --env-file=/opt/soporte-teams-poc/.env /opt/soporte-teams-poc/server.js
+Restart=always
+RestartSec=5
+UMask=0027
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,239 @@
+name: Deploy Produccion - Soporte POC
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      instalar_infraestructura:
+        description: Instalar o actualizar systemd y el snippet de Nginx
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-soporte-poc
+  cancel-in-progress: false
+
+# Secrets: VPS_HOST, VPS_USER, VPS_SSH_KEY.
+# Variables opcionales:
+#   VPS_SOURCE_DIR (default: /opt/soporte-teams-poc)
+#   VPS_SERVICE_NAME (default: soporte-teams-poc.service)
+#
+# Antes del primer despliegue debe existir VPS_SOURCE_DIR/.env en el servidor.
+# Para instalar la unidad systemd y el snippet Nginx, ejecutar manualmente este
+# workflow con instalar_infraestructura=true. El usuario de despliegue requiere
+# sudo sin password para systemctl y para copiar esos dos archivos.
+jobs:
+  deploy:
+    name: Deploy to production VPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    defaults:
+      run:
+        shell: bash
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SOURCE_DIR: ${{ vars.VPS_SOURCE_DIR || '/opt/soporte-teams-poc' }}
+      VPS_SERVICE_NAME: ${{ vars.VPS_SERVICE_NAME || 'soporte-teams-poc.service' }}
+      PROD_BASE_URL: https://gestion.habekost.cl/soporte-poc/
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Instalar dependencias y compilar
+        run: |
+          set -euo pipefail
+          npm ci
+          npm run build
+          test -f public/client.js
+
+      - name: Validar configuracion
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          : "${VPS_HOST:?Falta el secret VPS_HOST}"
+          : "${VPS_USER:?Falta el secret VPS_USER}"
+          : "${SSH_PRIVATE_KEY:?Falta el secret VPS_SSH_KEY}"
+
+          if [[ "$VPS_USER" != 'deploy' ]]; then
+            echo 'ERROR: VPS_USER debe ser deploy para coincidir con la unidad systemd.'
+            exit 1
+          fi
+
+          if [[ ! "$VPS_SOURCE_DIR" =~ ^/([a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-]+$ ]]; then
+            echo 'ERROR: VPS_SOURCE_DIR debe ser una ruta absoluta sin espacios, puntos ni barra final.'
+            exit 1
+          fi
+          if [[ ! "$VPS_SERVICE_NAME" =~ ^[a-zA-Z0-9_@.-]+\.service$ ]]; then
+            echo 'ERROR: VPS_SERVICE_NAME debe ser el nombre de una unidad .service.'
+            exit 1
+          fi
+          if [[ "$VPS_SOURCE_DIR" != '/opt/soporte-teams-poc' ]]; then
+            echo 'ERROR: VPS_SOURCE_DIR debe coincidir con deploy/systemd/soporte-teams-poc.service.'
+            exit 1
+          fi
+          if [[ "$VPS_SERVICE_NAME" != 'soporte-teams-poc.service' ]]; then
+            echo 'ERROR: VPS_SERVICE_NAME debe coincidir con la unidad incluida en el repositorio.'
+            exit 1
+          fi
+
+      - name: Configurar SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -T 15 "$VPS_HOST" > ~/.ssh/known_hosts
+          test -s ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/known_hosts
+          printf '%s\n' \
+            'Host *' \
+            '  BatchMode yes' \
+            '  StrictHostKeyChecking yes' \
+            '  ConnectTimeout 15' > ~/.ssh/config
+          chmod 600 ~/.ssh/config
+
+      - name: Verificar VPS y preparar directorios
+        run: |
+          set -euo pipefail
+          printf -v remote_command 'bash -s -- %q %q' "$VPS_SOURCE_DIR" "$VPS_SERVICE_NAME"
+          ssh "$VPS_USER@$VPS_HOST" "$remote_command" <<'REMOTE'
+          set -euo pipefail
+          source_dir="$1"
+          service_name="$2"
+
+          command -v node >/dev/null || { echo 'ERROR: Node.js no esta instalado'; exit 1; }
+          command -v npm >/dev/null || { echo 'ERROR: npm no esta instalado'; exit 1; }
+          command -v curl >/dev/null || { echo 'ERROR: curl no esta instalado'; exit 1; }
+          node -e "const major=Number(process.versions.node.split('.')[0]); if(major < 22){console.error('ERROR: se requiere Node.js 22 o superior'); process.exit(1)}"
+
+          mkdir -p "$source_dir/public" "$source_dir/teams" "$source_dir/deploy/nginx" "$source_dir/deploy/systemd"
+          test -w "$source_dir" || { echo "ERROR: $source_dir no es escribible"; exit 1; }
+          test -f "$source_dir/.env" || { echo "ERROR: falta $source_dir/.env"; exit 1; }
+
+          if [[ "${{ github.event_name == 'workflow_dispatch' && inputs.instalar_infraestructura }}" != 'true' ]]; then
+            sudo -n /usr/bin/systemctl cat "$service_name" >/dev/null
+          fi
+          REMOTE
+
+      - name: Copiar aplicacion al VPS
+        run: |
+          set -euo pipefail
+          rsync -az --delete public/ "$VPS_USER@$VPS_HOST:$VPS_SOURCE_DIR/public/"
+          rsync -az --delete teams/ "$VPS_USER@$VPS_HOST:$VPS_SOURCE_DIR/teams/"
+          rsync -az --delete deploy/ "$VPS_USER@$VPS_HOST:$VPS_SOURCE_DIR/deploy/"
+          rsync -az \
+            package.json package-lock.json server.js client.js notifications.js \
+            "$VPS_USER@$VPS_HOST:$VPS_SOURCE_DIR/"
+
+      - name: Instalar infraestructura
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.instalar_infraestructura }}
+        run: |
+          set -euo pipefail
+          printf -v remote_command 'bash -s -- %q %q' "$VPS_SOURCE_DIR" "$VPS_SERVICE_NAME"
+          ssh "$VPS_USER@$VPS_HOST" "$remote_command" <<'REMOTE'
+          set -euo pipefail
+          source_dir="$1"
+          service_name="$2"
+
+          sudo -n /usr/bin/install -o root -g root -m 0644 \
+            "$source_dir/deploy/systemd/soporte-teams-poc.service" \
+            "/etc/systemd/system/$service_name"
+          sudo -n /usr/bin/install -d -o root -g root -m 0755 /etc/nginx/snippets
+          sudo -n /usr/bin/install -o root -g root -m 0644 \
+            "$source_dir/deploy/nginx/soporte-poc.locations.conf" \
+            /etc/nginx/snippets/soporte-poc.locations.conf
+          sudo -n /usr/bin/systemctl daemon-reload
+          sudo -n /usr/bin/systemctl enable "$service_name"
+
+          if sudo -n /usr/sbin/nginx -T 2>&1 | grep -Fq 'location = /soporte-poc'; then
+            sudo -n /usr/sbin/nginx -t
+            sudo -n /usr/bin/systemctl reload nginx
+          else
+            echo 'ADVERTENCIA: agregue include /etc/nginx/snippets/soporte-poc.locations.conf al server HTTPS de gestion.habekost.cl.'
+          fi
+          REMOTE
+
+      - name: Instalar dependencias, reiniciar y validar
+        run: |
+          set -euo pipefail
+          printf -v remote_command 'bash -s -- %q %q %q' \
+            "$VPS_SOURCE_DIR" "$VPS_SERVICE_NAME" "$PROD_BASE_URL"
+          ssh "$VPS_USER@$VPS_HOST" "$remote_command" <<'REMOTE'
+          set -euo pipefail
+          source_dir="$1"
+          service_name="$2"
+          public_url="$3"
+          cd "$source_dir"
+
+          diagnostics() {
+            sudo -n /usr/bin/systemctl status "$service_name" --no-pager || true
+            sudo -n /usr/bin/journalctl -u "$service_name" -n 100 --no-pager || true
+            ss -ltnp || true
+          }
+          trap diagnostics ERR
+
+          npm ci --omit=dev --ignore-scripts
+
+          port="$(node --env-file=.env -e "process.stdout.write(process.env.PORT || '4280')")"
+          public_url_env="$(node --env-file=.env -e "process.stdout.write(process.env.PUBLIC_URL || '')")"
+          if [[ ! "$port" =~ ^[0-9]{1,5}$ ]] || (( 10#$port < 1 || 10#$port > 65535 )); then
+            echo 'ERROR: PORT invalido en .env'
+            exit 1
+          fi
+          if [[ "$public_url_env" != "$public_url" ]]; then
+            echo "ERROR: PUBLIC_URL debe ser $public_url en $source_dir/.env"
+            exit 1
+          fi
+
+          sudo -n /usr/bin/systemctl restart "$service_name"
+
+          wait_for_url() {
+            local url="$1" label="$2" attempts="$3" expected="$4"
+            local response
+            response="$(mktemp)"
+            for ((attempt = 1; attempt <= attempts; attempt++)); do
+              if curl --fail --silent --show-error --connect-timeout 5 --max-time 10 \
+                --output "$response" "$url" && grep -Fq "$expected" "$response"; then
+                rm -f "$response"
+                echo "$label OK"
+                return 0
+              fi
+              echo "Intento $attempt/$attempts de $label fallido; reintentando en 2s..."
+              sleep 2
+            done
+            head -c 500 "$response" || true
+            rm -f "$response"
+            echo "ERROR: $label no respondio correctamente"
+            return 1
+          }
+
+          wait_for_url "http://127.0.0.1:$port/health" 'health local' 30 '"ok":true'
+          wait_for_url "${public_url}health" 'health publico' 10 '"ok":true'
+          wait_for_url "$public_url" 'aplicacion publica' 10 '<title>Soporte Habekost</title>'
+          sudo -n /usr/bin/systemctl status "$service_name" --no-pager
+          REMOTE
+
+      - name: Limpiar credenciales SSH
+        if: always()
+        run: rm -f ~/.ssh/id_ed25519

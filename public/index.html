@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Soporte Habekost</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="appbar">
+    <span class="logo" aria-hidden="true">SH</span>
+    <div class="titles">
+      <h1>Soporte Habekost</h1>
+      <p class="sub" id="identity">Conectando…</p>
+    </div>
+    <div class="appbar-actions">
+      <button class="icon-btn" id="refresh" type="button" title="Actualizar" aria-label="Actualizar">↻</button>
+      <span class="avatar" id="avatar" aria-hidden="true"></span>
+    </div>
+  </header>
+
+  <div class="tabs" role="tablist" aria-label="Secciones">
+    <button class="tab" id="tab-all" type="button" role="tab" hidden>Bandeja de soporte</button>
+    <button class="tab" id="tab-mine" type="button" role="tab" aria-selected="true">Mis solicitudes</button>
+    <button class="tab" id="tab-agents" type="button" role="tab" hidden>Responsables</button>
+    <button class="tab" id="tab-apps" type="button" role="tab" hidden>Aplicaciones</button>
+    <span class="grow"></span>
+    <button class="btn primary" id="new-btn" type="button" hidden>Nueva solicitud</button>
+  </div>
+
+  <main class="workspace">
+    <section class="list-pane" id="list-pane" aria-label="Solicitudes">
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Buscar por ID, título o aplicación" aria-label="Buscar solicitud">
+        <select id="status-filter" aria-label="Filtrar por estado"></select>
+        <select id="app-filter" aria-label="Filtrar por aplicación" hidden></select>
+      </div>
+      <p class="count" id="count" aria-live="polite"></p>
+      <div class="tickets" id="tickets"></div>
+    </section>
+
+    <section class="detail-pane" id="detail-pane" aria-label="Detalle de la solicitud" hidden>
+      <div id="detail-body"></div>
+    </section>
+
+    <section class="admin-pane" id="admin-pane" aria-label="Mantenedores" hidden>
+      <div id="admin-body"></div>
+    </section>
+  </main>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="overlay" id="new-overlay" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="new-title">
+    <header class="sheet-head">
+      <h2 id="new-title">Nueva solicitud</h2>
+      <button type="button" class="icon-btn" id="close-new" aria-label="Cerrar">✕</button>
+    </header>
+    <form id="new-ticket" class="sheet-body">
+      <label class="field"><span>Aplicación</span>
+        <select name="application" id="new-application" required></select>
+      </label>
+      <p class="hint" id="apps-empty" hidden>No hay aplicaciones disponibles. Un responsable debe agregarlas en el mantenedor de Aplicaciones.</p>
+      <label class="field"><span>Título</span>
+        <input name="title" required maxlength="160" placeholder="Resumen breve del problema">
+      </label>
+      <label class="field"><span>Descripción</span>
+        <textarea name="description" required maxlength="4000" rows="5" placeholder="Qué ocurre, desde cuándo y a quién afecta"></textarea>
+      </label>
+      <div class="field">
+        <label for="new-images">Imágenes (opcional)</label>
+        <input type="file" id="new-images" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+      </div>
+      <p class="hint" id="image-hint">Puedes adjuntar hasta 2 imágenes de máximo 4 MB cada una (0 de 2).</p>
+      <div class="thumbs" id="image-preview"></div>
+      <footer class="sheet-foot">
+        <button type="button" class="btn" id="cancel-new">Cancelar</button>
+        <button type="submit" class="btn primary">Enviar solicitud</button>
+      </footer>
+    </form>
+  </div>
+</div>
+
+<div class="boot" id="boot">
+  <span class="spinner" aria-hidden="true"></span>
+  <p id="boot-text">Conectando con Microsoft Teams…</p>
+</div>
+
+<script src="client.js" defer></script>
+</body>
+</html>
