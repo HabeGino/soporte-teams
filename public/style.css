@@ -144,7 +144,13 @@ button,input,select,textarea{font:inherit;color:inherit}
 
 /* Detalle */
 .detail-pane{max-width:none}
-#detail-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+#detail-body{flex:1;min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.detail-fixed{flex:none;min-height:0}
+.detail-tabs{display:flex;flex-wrap:wrap;gap:2px;padding:6px 10px;border-bottom:1px solid var(--border);flex:none;background:var(--surface)}
+.detail-tab{padding:4px 8px;font-size:12px}
+.detail-tab-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+.detail-panel{display:flex;flex-direction:column;min-height:100%}
+.detail-panel .composer{margin-top:auto}
 .detail-head{padding:12px 14px 10px;border-bottom:1px solid var(--border);flex:none}
 .head-top{display:flex;align-items:center;gap:8px;margin-bottom:4px}
 .dhead-back{

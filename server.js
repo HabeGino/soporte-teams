@@ -736,9 +736,9 @@ app.get('/api/indicators',async(req,res)=>{
   ),per AS (
    SELECT ticket_id,
     COALESCE(SUM(EXTRACT(EPOCH FROM (COALESCE(next_at,now())-changed_at))/3600) FILTER (WHERE status='Esperando al solicitante'),0)::float AS wait_h,
-    COALESCE(SUM(EXTRACT(EPOCH FROM (COALESCE(next_at,CASE WHEN status=ANY($2) THEN changed_at ELSE now() END)-changed_at))/3600) FILTER (WHERE status IN ('Asignada','En atención','Programada')),0)::float AS work_h
+    COALESCE(SUM(EXTRACT(EPOCH FROM (COALESCE(next_at,CASE WHEN status=ANY($1) THEN changed_at ELSE now() END)-changed_at))/3600) FILTER (WHERE status IN ('Asignada','En atención','Programada')),0)::float AS work_h
    FROM spans GROUP BY ticket_id)
-  SELECT COALESCE(avg(wait_h),0)::float AS wait_h,COALESCE(avg(work_h),0)::float AS work_h FROM per`,[activeStatuses,[...terminal]]);
+  SELECT COALESCE(avg(wait_h),0)::float AS wait_h,COALESCE(avg(work_h),0)::float AS work_h FROM per`,[[...terminal]]);
  const {rows:hours}=await pool.query(`SELECT t.application,COALESCE(NULLIF(t.contract,''),'Sin contrato') AS contract,COALESCE(u.name,t.assignee_oid::text,'Sin asignar') AS developer,sum(l.minutes)::int AS minutes
   FROM ticket_time_logs l JOIN tickets t ON t.id=l.ticket_id LEFT JOIN support_users u ON u.oid=l.agent_oid GROUP BY 1,2,3 ORDER BY minutes DESC`);
  const {rows:recurring}=await pool.query("SELECT application,COALESCE(NULLIF(module,''),'Sin módulo') AS module,count(*)::int AS total FROM tickets WHERE kind='Incidente' GROUP BY 1,2 HAVING count(*)>1 ORDER BY total DESC LIMIT 10");

@@ -5,7 +5,7 @@ const dtf=new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short'}
 const dfmt=new Intl.DateTimeFormat('es-CL',{dateStyle:'short'});
 const rtf=new Intl.RelativeTimeFormat('es-CL',{numeric:'auto'});
 
-let me=null,cfg=null,tickets=[],view='',token=0,currentId=null;
+let me=null,cfg=null,tickets=[],view='',token=0,currentId=null,detailTab='conversation';
 
 const STATUS_CLASS={'Recibida':'pending','Asignada':'active','En atención':'active','Esperando al solicitante':'wait','En espera externa':'wait','Programada':'scheduled','Resuelta':'resolved','Cerrada':'closed','Rechazada':'danger','Cancelada':'closed'};
 const MSG_LABELS={comment:'Comentario',info_request:'Solicitud de información',test_request:'Solicitud de prueba',validation_request:'Solicitud de validación',requester_reply:'Respuesta del solicitante',internal_note:'Nota interna',resolution:'Comunicación de resolución'};
@@ -222,7 +222,7 @@ async function loadList(v){
 /* ---------- Detalle ---------- */
 function closeDetail(){
   token++;
-  currentId=null;
+  currentId=null;detailTab='conversation';
   releaseImages();
   document.body.classList.remove('detail-open');
   $('detail-pane').hidden=true;
@@ -297,7 +297,7 @@ async function sendMessage(t,body,btn){
     await api(`tickets/${t.id}/messages`,'POST',body);
     say('Mensaje registrado.','ok');
     await reload();
-    const b=$('detail-body');if(b)b.scrollTop=b.scrollHeight;
+    const b=$('detail-tab-body');if(b)b.scrollTop=b.scrollHeight;
   }catch(err){say(err.message,'error');btn.disabled=false;}
 }
 async function readImage(file){
@@ -521,19 +521,56 @@ function detailView(data,urls){
       metaItem('Responsable',t.assignee_name||'Sin asignar'),
       metaItem('Actualizado',fullDate(t.updated_at)),
       ...classificationItems(t)));
+  const fixed=el('div',{class:'detail-fixed'},head,nextActionBox(t));
   const desc=el('section',{class:'section'},el('h3',{class:'section-title',text:'Descripción'}),el('p',{class:'description',text:t.description}));
   const pics=t.images?.length?el('section',{class:'section'},el('h3',{class:'section-title',text:`Imágenes (${t.images.length})`}),thumbs(t.images,urls)):null;
   const convo=el('section',{class:'section'},
     el('h3',{class:'section-title',text:`Conversación (${plural(messages.length,'mensaje','mensajes')})`}),
     messages.length?el('div',{class:'messages'},...messages.map(m=>messageView(m,urls))):el('p',{class:'hint',text:'Sin mensajes todavía.'}));
+  const conversationPanel=el('div',{class:'detail-panel'},desc,pics,convo,me.agent?agentComposer(t):requesterComposer(t));
+  const managementItems=[];
+  if(me.agent)managementItems.push(agentControls(t));
+  else{
+    const cls=classificationItems(t);
+    if(cls.length)managementItems.push(el('section',{class:'section'},el('h3',{class:'section-title',text:'Clasificación'}),el('div',{class:'meta'},...cls)));
+    const act=requesterActions(t);
+    if(act)managementItems.push(act);
+  }
+  if(!managementItems.length)managementItems.push(el('section',{class:'section'},el('p',{class:'hint',text:'Sin acciones disponibles.'})));
+  const managementPanel=el('div',{class:'detail-panel'},...managementItems);
   const hist=el('section',{class:'section'},
     el('h3',{class:'section-title',text:`Historial (${plural(history.length,'registro','registros')})`}),
     history.length?timeline(history):el('p',{class:'event-when',text:'Sin acciones registradas.'}));
-  return [head,nextActionBox(t),desc,pics,convo,me.agent?agentControls(t):null,requesterActions(t),linksSection(t,data.links||[]),me.agent?subtasksSection(t,data.subtasks||[]):null,me.agent?timeSection(t,data.timeLogs||[],data.totalMinutes||0):null,hist,me.agent?agentComposer(t):requesterComposer(t)].filter(Boolean);
+  const tabs=[
+    ['conversation','Conversación',conversationPanel],
+    ['management','Gestión y clasificación',managementPanel]
+  ];
+  if(me.agent){
+    tabs.push(['hours','Registro de horas',el('div',{class:'detail-panel'},timeSection(t,data.timeLogs||[],data.totalMinutes||0))]);
+    tabs.push(['related','Solicitudes relacionadas',el('div',{class:'detail-panel'},linksSection(t,data.links||[]))]);
+    tabs.push(['subtasks','Subtareas',el('div',{class:'detail-panel'},subtasksSection(t,data.subtasks||[]))]);
+  }else tabs.push(['related','Solicitudes relacionadas',el('div',{class:'detail-panel'},linksSection(t,data.links||[]))]);
+  tabs.push(['history','Historial',el('div',{class:'detail-panel'},hist)]);
+  if(!tabs.some(([k])=>k===detailTab))detailTab='conversation';
+  const panels={};
+  for(const [key,,panel] of tabs){panel.hidden=key!==detailTab;panels[key]=panel;}
+  const tabbar=el('div',{class:'detail-tabs',role:'tablist','aria-label':'Secciones de la solicitud'});
+  for(const [key,label] of tabs){
+    const btn=el('button',{type:'button',class:'tab detail-tab',role:'tab','aria-selected':key===detailTab?'true':'false',text:label,onclick:()=>{
+      detailTab=key;
+      for(const [k,p] of Object.entries(panels))p.hidden=k!==key;
+      for(const b of tabbar.children)b.setAttribute('aria-selected',b.dataset.tab===key?'true':'false');
+      const body=$('detail-tab-body');if(body)body.scrollTop=0;
+    }});
+    btn.dataset.tab=key;tabbar.append(btn);
+  }
+  const tabBody=el('div',{class:'detail-tab-body',id:'detail-tab-body'},...tabs.map(([,,panel])=>panel));
+  return [fixed,tabbar,tabBody];
 }
 async function openTicket(id){
   const my=++token;
   releaseImages();
+  if(currentId!==String(id))detailTab='conversation';
   currentId=String(id);
   document.body.classList.add('detail-open');
   $('detail-pane').hidden=false;
@@ -553,7 +590,7 @@ async function openTicket(id){
   }
   if(my!==token)return;
   body.replaceChildren(...detailView(data,urls));
-  body.scrollTop=0;
+  const tabBody=$('detail-tab-body');if(tabBody)tabBody.scrollTop=0;
 }
 async function reload(){
   if(['all','unassigned','assigned','action','waiting','scheduled','mine','response','validation','history'].includes(view))await loadList(view);
