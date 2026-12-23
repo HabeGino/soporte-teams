@@ -224,16 +224,16 @@ app.use('/api',async(req,res,next)=>{
   const token=req.headers.authorization?.match(/^Bearer (\S+)$/i)?.[1];
   if(!token) return res.status(401).json({error:'Token requerido'});
   const {payload:p}=await jwtVerify(token,jwks,{issuer:`https://login.microsoftonline.com/${tenant}/v2.0`,audience:client,algorithms:['RS256'],requiredClaims:['exp','iat','oid','tid']});
-  if(p.tid!==tenant||p.ver!=='2.0'||!String(p.scp||'').split(' ').includes('access_as_user')||!guid.test(p.oid)) return res.status(403).json({error:'Token sin permisos'});
+  if(p.tid!==tenant||p.ver!=='2.0'||!String(p.scp||'').split(' ').includes('access_as_user')||!guid.test(p.oid)){console.error('API auth: token sin permisos, oid=',p.oid,'tid=',p.tid,'ver=',p.ver,'scp=',p.scp);return res.status(403).json({error:'Token sin permisos'});}
   const oid=p.oid.toLowerCase();
   const tokenEmail=typeof p.preferred_username==='string'?p.preferred_username:(typeof p.email==='string'?p.email:(typeof p.upn==='string'?p.upn:null));
   let row=users.get(oid);
   const email=(tokenEmail||row?.email||'').trim().toLowerCase();
-  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(403).json({error:'Cuenta no autorizada'});
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){console.error('API auth: email inválido para oid',oid,'email=',email);return res.status(403).json({error:'Cuenta no autorizada'});}
   let iamName=p.name||p.preferred_username||row?.name||oid;
   if(iamEnabled){
    const iam=await verifyIamAccess(email);
-   if(iam?.authorized!==true) return res.status(403).json({error:'Cuenta no autorizada'});
+   if(iam?.authorized!==true){console.error('API auth: IAM no autorizó a',email,'respuesta=',JSON.stringify(iam));return res.status(403).json({error:'Cuenta no autorizada'});}
    const u=iam.user&&typeof iam.user==='object'?iam.user:{};
    const iamEmail=typeof u.email==='string'&&u.email?u.email.trim().toLowerCase():email;
    const nameFromIam=[u.firstName,u.lastName].filter(v=>typeof v==='string'&&v.trim()).join(' ').trim();
@@ -253,13 +253,14 @@ app.use('/api',async(req,res,next)=>{
    req.user={oid,name:p.name||row.name||iamName||p.preferred_username||oid,email:email||row.email||null,agent:row.is_agent,admin:row.is_admin};
   }else{
    // No esta en la lista interna
-   if(!iamEnabled) return res.status(403).json({error:'Cuenta no autorizada'});
+   if(!iamEnabled){console.error('API auth: usuario no registrado y IAM deshabilitado, oid=',oid);return res.status(403).json({error:'Cuenta no autorizada'});}
    // Usuario regular: autorizado por IAM, sin roles especiales
    req.user={oid,name:iamName,email:email,agent:false,admin:false};
   }
   next();
  }catch{return res.status(401).json({error:'Token inválido o expirado'});}
 });
+app.use('/api',(req,res,next)=>{res.on('finish',()=>console.log('API',req.method,req.path,'->',res.statusCode,'user=',req.user?.oid||'-'));next();});
 const requireAdmin=(req,res,next)=>req.user.admin?next():res.status(403).json({error:'Solo administradores'});
 const requireAgent=(req,res,next)=>req.user.agent?next():res.status(403).json({error:'Solo desarrolladores'});
 app.get('/api/me',(req,res)=>res.json({...req.user,agents:enabledAgents()}));
@@ -422,34 +423,38 @@ app.get('/api/tickets/:id/images/:imageId',async(req,res)=>{
  res.send(image.bytes);
 });
 app.post('/api/tickets',async(req,res)=>{
+ console.log('POST /api/tickets by',req.user?.oid,req.user?.name,'agent=',req.user?.agent,'admin=',req.user?.admin);
  const b=req.body??{};
  const {application,title,description,images}=b;
- if(![application,title,description].every((v,i)=>typeof v==='string'&&v.trim()&&v.trim().length<=[100,160,4000][i]))return res.status(400).json({error:'Campos inválidos'});
+ if(![application,title,description].every((v,i)=>typeof v==='string'&&v.trim()&&v.trim().length<=[100,160,4000][i])){console.error('POST /api/tickets: campos base inválidos',JSON.stringify({application,title,description}));return res.status(400).json({error:'Campos inválidos'});}
  const cls={};
  for(const [name,list] of [['kind',kinds],['impact',impacts],['urgency',levels]]){
-  if(fieldCfg.get(name)){if(!list.includes(b[name]))return res.status(400).json({error:'Selecciona '+FIELD_LABEL[name]+' válido'});cls[name]=b[name];}
+  if(fieldCfg.get(name)){if(!list.includes(b[name])){console.error('POST /api/tickets: selección inválida',name,b[name]);return res.status(400).json({error:'Selecciona '+FIELD_LABEL[name]+' válido'});}cls[name]=b[name];}
   else cls[name]=null;
  }
  for(const name of ['module','contract','department']){
-  if(fieldCfg.get(name)){const v=textOrNull(b[name],100);if(v===false)return res.status(400).json({error:'Dato inválido en '+FIELD_LABEL[name]});cls[name]=v;}
+  if(fieldCfg.get(name)){const v=textOrNull(b[name],100);if(v===false){console.error('POST /api/tickets: dato inválido',name,b[name]);return res.status(400).json({error:'Dato inválido en '+FIELD_LABEL[name]});}cls[name]=v;}
   else cls[name]=null;
  }
- if(images!==undefined&&!Array.isArray(images))return res.status(400).json({error:'Imágenes inválidas'});
+ if(images!==undefined&&!Array.isArray(images)){console.error('POST /api/tickets: imágenes no array');return res.status(400).json({error:'Imágenes inválidas'});}
  const list=images||[];
- if(list.length>2)return res.status(400).json({error:'Máximo 2 imágenes por solicitud'});
+ if(list.length>2){console.error('POST /api/tickets: demasiadas imágenes',list.length);return res.status(400).json({error:'Máximo 2 imágenes por solicitud'});}
  const pics=list.map(parseImage);
- if(pics.some(p=>!p))return res.status(400).json({error:'Cada imagen debe ser PNG, JPG, WEBP o GIF y pesar menos de 4 MB'});
- const t=await tx(async db=>{
-  const {rows:[t]}=await db.query('INSERT INTO tickets(requester_oid,requester_name,application,title,description,kind,module,contract,department,impact,urgency) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *',[req.user.oid,req.user.name,application.trim(),title.trim(),description.trim(),cls.kind,cls.module,cls.contract,cls.department,cls.impact,cls.urgency]);
-  await logStatus(db,t.id,t.status);
-  for(const p of pics)await db.query('INSERT INTO ticket_images(ticket_id,mime,bytes) VALUES($1,$2,$3)',[t.id,p.mime,p.bytes]);
-  await db.query('INSERT INTO support_applications(name) SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM support_applications WHERE lower(name)=lower($1))',[application.trim()]);
-  await event(db,t,req.user,'created',pics.length?`Solicitud registrada con ${pics.length} ${pics.length===1?'imagen':'imágenes'}.`:'Solicitud registrada.');
-  const critical=t.urgency==='Crítica';
-  await notify(db,t,enabledAgents().map(a=>a.oid),critical?'ticketCritical':'ticketCreated',critical?`Solicitud crítica #${t.id} requiere atención.`:'Nueva solicitud pendiente de atención.',req.user.oid,critical?'critical':'created');
-  return t;
- });
- res.status(201).json({id:t.id});
+ if(pics.some(p=>!p)){console.error('POST /api/tickets: imagen inválida');return res.status(400).json({error:'Cada imagen debe ser PNG, JPG, WEBP o GIF y pesar menos de 4 MB'});}
+ try{
+  const t=await tx(async db=>{
+   const {rows:[t]}=await db.query('INSERT INTO tickets(requester_oid,requester_name,application,title,description,kind,module,contract,department,impact,urgency) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *',[req.user.oid,req.user.name,application.trim(),title.trim(),description.trim(),cls.kind,cls.module,cls.contract,cls.department,cls.impact,cls.urgency]);
+   await logStatus(db,t.id,t.status);
+   for(const p of pics)await db.query('INSERT INTO ticket_images(ticket_id,mime,bytes) VALUES($1,$2,$3)',[t.id,p.mime,p.bytes]);
+   await db.query('INSERT INTO support_applications(name) SELECT $1 WHERE NOT EXISTS (SELECT 1 FROM support_applications WHERE lower(name)=lower($1))',[application.trim()]);
+   await event(db,t,req.user,'created',pics.length?`Solicitud registrada con ${pics.length} ${pics.length===1?'imagen':'imágenes'}.`:'Solicitud registrada.');
+   const critical=t.urgency==='Crítica';
+   await notify(db,t,enabledAgents().map(a=>a.oid),critical?'ticketCritical':'ticketCreated',critical?`Solicitud crítica #${t.id} requiere atención.`:'Nueva solicitud pendiente de atención.',req.user.oid,critical?'critical':'created');
+   return t;
+  });
+  console.log('POST /api/tickets: creado id=',t.id,'por',req.user.oid);
+  res.status(201).json({id:t.id});
+ }catch(err){console.error('POST /api/tickets: ERROR',err.message,err.stack);res.status(500).json({error:'Error al registrar la solicitud: '+err.message});}
 });
 app.patch('/api/tickets/:id',requireAgent,async(req,res)=>{
  if(!validId(req.params.id))return res.status(400).json({error:'ID inválido'});
