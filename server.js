@@ -230,25 +230,33 @@ app.use('/api',async(req,res,next)=>{
   let row=users.get(oid);
   const email=(tokenEmail||row?.email||'').trim().toLowerCase();
   if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(403).json({error:'Cuenta no autorizada'});
+  let iamName=p.name||p.preferred_username||row?.name||oid;
   if(iamEnabled){
    const iam=await verifyIamAccess(email);
    if(iam?.authorized!==true) return res.status(403).json({error:'Cuenta no autorizada'});
    const u=iam.user&&typeof iam.user==='object'?iam.user:{};
    const iamEmail=typeof u.email==='string'&&u.email?u.email.trim().toLowerCase():email;
-   const iamName=[u.firstName,u.lastName].filter(v=>typeof v==='string'&&v.trim()).join(' ').trim()||row?.name||p.name||p.preferred_username||'';
-   const roles=Array.isArray(iam.roles)?iam.roles.map(v=>String(v).toLowerCase()):[];
-   const roleAgent=roles.some(r=>/agent|developer|support|staff/.test(r));
-   const roleAdmin=roles.some(r=>/admin/.test(r));
-   if(!row){
-    await pool.query('INSERT INTO support_users(oid,name,email,is_agent,is_admin) VALUES($1,$2,$3,$4,$5) ON CONFLICT (oid) DO NOTHING',[oid,iamName,iamEmail,roleAgent,roleAdmin]);
-   }else{
-    await pool.query('UPDATE support_users SET name=COALESCE(NULLIF($1,\'\'),name),email=COALESCE(NULLIF($2,\'\'),email),is_agent=is_agent OR $3,is_admin=is_admin OR $4,updated_at=now() WHERE oid=$5',[iamName,iamEmail,roleAgent,roleAdmin,oid]);
+   const nameFromIam=[u.firstName,u.lastName].filter(v=>typeof v==='string'&&v.trim()).join(' ').trim();
+   if(nameFromIam) iamName=nameFromIam;
+   else if(row?.name) iamName=row.name;
+   if(row){
+    // Usuario en lista interna (especial): actualizar nombre/email desde IAM, conservar roles de la lista
+    await pool.query('UPDATE support_users SET name=COALESCE(NULLIF($1,\'\'),name),email=COALESCE(NULLIF($2,\'\'),email),updated_at=now() WHERE oid=$3',[iamName,iamEmail,oid]);
+    await loadUsers();
+    row=users.get(oid);
    }
-   await loadUsers();
-   row=users.get(oid);
+   // Si no esta en la lista: no crear fila; el usuario sera regular (agent=false, admin=false)
   }
-  if(!row||!row.enabled) return res.status(403).json({error:'Cuenta no autorizada'});
-  req.user={oid,name:p.name||row.name||p.preferred_username||oid,email:email||row.email||null,agent:row.is_agent,admin:row.is_admin};
+  if(row){
+   // En lista interna (usuario especial): verificar habilitado, usar roles de la lista
+   if(!row.enabled) return res.status(403).json({error:'Cuenta no autorizada'});
+   req.user={oid,name:p.name||row.name||iamName||p.preferred_username||oid,email:email||row.email||null,agent:row.is_agent,admin:row.is_admin};
+  }else{
+   // No esta en la lista interna
+   if(!iamEnabled) return res.status(403).json({error:'Cuenta no autorizada'});
+   // Usuario regular: autorizado por IAM, sin roles especiales
+   req.user={oid,name:iamName,email:email,agent:false,admin:false};
+  }
   next();
  }catch{return res.status(401).json({error:'Token inválido o expirado'});}
 });
