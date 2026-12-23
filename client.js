@@ -5,7 +5,7 @@ const dtf=new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short'}
 const dfmt=new Intl.DateTimeFormat('es-CL',{dateStyle:'short'});
 const rtf=new Intl.RelativeTimeFormat('es-CL',{numeric:'auto'});
 
-let me=null,cfg=null,tickets=[],view='',token=0,currentId=null,detailTab='conversation';
+let me=null,cfg=null,tickets=[],view='',token=0,currentId=null,detailTab='conversation',navCounts={};
 
 const STATUS_CLASS={'Recibida':'pending','Asignada':'active','En atención':'active','Esperando al solicitante':'wait','En espera externa':'wait','Programada':'scheduled','Resuelta':'resolved','Cerrada':'closed','Rechazada':'danger','Cancelada':'closed'};
 const MSG_LABELS={comment:'Comentario',info_request:'Solicitud de información',test_request:'Solicitud de prueba',validation_request:'Solicitud de validación',requester_reply:'Respuesta del solicitante',internal_note:'Nota interna',resolution:'Comunicación de resolución'};
@@ -108,7 +108,7 @@ function tabsFor(){
 }
 function renderTabs(){
   const nav=$('nav');
-  nav.replaceChildren(...tabsFor().map(k=>el('button',{type:'button',class:'tab',role:'tab','aria-selected':view===k?'true':'false',text:NAV_LABELS[k],
+  nav.replaceChildren(...tabsFor().map(k=>el('button',{type:'button',class:'tab',role:'tab','aria-selected':view===k?'true':'false',text:navCounts[k]?`${NAV_LABELS[k]} (${navCounts[k]})`:NAV_LABELS[k],
     onclick:()=>loadView(k).catch(e=>say(e.message,'error'))})));
 }
 function showListPane(){
@@ -210,6 +210,9 @@ async function loadList(v){
   view=v;
   showListPane();
   $('toolbar').hidden=false;$('count').hidden=false;
+  renderTabs();
+  const counts=await api('ticket-counts').catch(()=>({}))
+  navCounts=counts||{};
   renderTabs();
   skeletonList();
   const data=await api(`tickets?view=${encodeURIComponent(v)}`);

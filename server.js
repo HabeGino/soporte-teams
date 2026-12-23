@@ -368,6 +368,19 @@ app.get('/api/tickets',async(req,res)=>{
  else{({rows}=await pool.query('SELECT * FROM tickets WHERE requester_oid=$1 AND status=ANY($2) ORDER BY id DESC LIMIT 200',[me.oid,activeStatuses]));}
  res.json(rows.map(present));
 });
+app.get('/api/ticket-counts',async(req,res)=>{
+ const me=req.user;
+ if(!me.agent)return res.json({});
+ const [all,unassigned,assigned,action,waiting,scheduled]=await Promise.all([
+  pool.query('SELECT count(*)::int AS n FROM tickets'),
+  pool.query('SELECT count(*)::int AS n FROM tickets WHERE assignee_oid IS NULL AND status=ANY($1)',[activeStatuses]),
+  pool.query('SELECT count(*)::int AS n FROM tickets WHERE assignee_oid=$1 AND status=ANY($2)',[me.oid,activeStatuses]),
+  pool.query('SELECT count(*)::int AS n FROM tickets WHERE next_action_oid=$1 AND status=ANY($2)',[me.oid,activeStatuses]),
+  pool.query('SELECT count(*)::int AS n FROM tickets WHERE next_action_oid=requester_oid AND status=ANY($1)',[activeStatuses]),
+  pool.query("SELECT count(*)::int AS n FROM tickets WHERE status='Programada'")
+ ]);
+ res.json({all:all.rows[0].n,unassigned:unassigned.rows[0].n,assigned:assigned.rows[0].n,action:action.rows[0].n,waiting:waiting.rows[0].n,scheduled:scheduled.rows[0].n});
+});
 app.get('/api/tickets/:id',async(req,res)=>{
  if(!validId(req.params.id))return res.status(400).json({error:'ID inválido'});
  const t=await owned(pool,req.params.id,req.user);if(!t)return res.status(404).json({error:'Solicitud no encontrada'});
