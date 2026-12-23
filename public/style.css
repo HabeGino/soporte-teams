@@ -72,6 +72,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .btn.ghost{border-color:transparent;background:transparent;color:var(--accent);padding:3px 6px}
 .btn.ghost:hover{background:var(--accent-soft)}
 .btn.small{padding:3px 9px;font-size:12px}
+.appbar-actions select{padding:3px 9px;font-size:12px;border:1px solid var(--border-strong);border-radius:var(--radius);background:var(--surface);cursor:pointer}
 .btn.danger{color:#b10e1c;border-color:#f1b6bb}
 .btn.danger:hover:not(:disabled){background:#fde7e9}
 
@@ -151,7 +152,7 @@ button,input,select,textarea{font:inherit;color:inherit}
 .detail-tab-body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
 .detail-panel{display:flex;flex-direction:column;min-height:100%}
 .detail-panel .composer{margin-top:auto}
-.detail-head{padding:12px 14px 10px;border-bottom:1px solid var(--border);flex:none}
+.detail-head{padding:12px 14px 10px;border-bottom:1px solid var(--border);flex:none;background:var(--surface-2)}
 .head-top{display:flex;align-items:center;gap:8px;margin-bottom:4px}
 .dhead-back{
   border:0;background:transparent;color:var(--accent);cursor:pointer;padding:2px 4px;
@@ -174,6 +175,9 @@ button,input,select,textarea{font:inherit;color:inherit}
 
 /* Gestión del desarrollador */
 .manage{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end;background:var(--surface-2)}
+.manage-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;padding:8px;background:var(--surface-2);border-radius:var(--radius)}
+.manage-col{display:flex;flex-direction:column;gap:8px}
+.manage-col .field{min-width:0}
 .manage .field{gap:3px}
 .manage select{
   padding:4px 8px;border:1px solid var(--border-strong);border-radius:var(--radius);

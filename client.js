@@ -5,7 +5,10 @@ const dtf=new Intl.DateTimeFormat('es-CL',{dateStyle:'medium',timeStyle:'short'}
 const dfmt=new Intl.DateTimeFormat('es-CL',{dateStyle:'short'});
 const rtf=new Intl.RelativeTimeFormat('es-CL',{numeric:'auto'});
 
-let me=null,cfg=null,tickets=[],view='',token=0,currentId=null,detailTab='conversation',navCounts={};
+let me=null,cfg=null,tickets=[],view='',token=0,currentId=null,detailTab='management',navCounts={};
+let viewAs=null;
+function isAdmin(){if(!me)return false;if(viewAs===null)return !!me.admin;return viewAs==='admin';}
+function isAgent(){if(!me)return false;if(viewAs===null)return !!me.agent;return viewAs==='agent'||(viewAs==='admin'&&!!me.agent);}
 
 const STATUS_CLASS={'Recibida':'pending','Asignada':'active','En atención':'active','Esperando al solicitante':'wait','En espera externa':'wait','Programada':'scheduled','Resuelta':'resolved','Cerrada':'closed','Rechazada':'danger','Cancelada':'closed'};
 const MSG_LABELS={comment:'Comentario',info_request:'Solicitud de información',test_request:'Solicitud de prueba',validation_request:'Solicitud de validación',requester_reply:'Respuesta del solicitante',internal_note:'Nota interna',resolution:'Comunicación de resolución'};
@@ -14,7 +17,7 @@ const MAX_IMAGES=2,MAX_IMAGE_BYTES=4*1024*1024;
 const IMAGE_TYPES=['image/png','image/jpeg','image/webp','image/gif'];
 const NAV_LABELS={mine:'Mis solicitudes',response:'Pendientes de mi respuesta',validation:'Pendientes de validación',history:'Historial',all:'Bandeja de soporte',unassigned:'Sin asignar',assigned:'Mis solicitudes',action:'Pendientes de mi acción',waiting:'Esperando a usuarios',scheduled:'Programadas',indicators:'Indicadores',users:'Usuarios',apps:'Aplicaciones',settings:'Configuración',kb:'Conocimiento'};
 const isTerminal=s=>['Cerrada','Rechazada','Cancelada'].includes(s);
-const staff=()=>!!(me&&(me.agent||me.admin));
+const staff=()=>!!(me&&(isAgent()||isAdmin()));
 let picked=[],pickedUrls=[];
 
 /* ---------- Utilidades ---------- */
@@ -100,10 +103,10 @@ function imageInput(label,onChange){
 /* ---------- Navegación ---------- */
 function tabsFor(){
   const t=[];
-  if(me.agent)t.push('all','unassigned','assigned','action','waiting','scheduled','indicators');
-  else if(!me.admin)t.push('mine','response','validation','history');
-  if(me.admin)t.push('users','apps','settings');
-  if(!me.admin||me.agent)t.push('kb');
+  if(isAgent())t.push('all','unassigned','assigned','action','waiting','scheduled','indicators');
+  else if(!isAdmin())t.push('mine','response','validation','history');
+  if(isAdmin())t.push('users','apps','settings');
+  if(!isAdmin()||isAgent())t.push('kb');
   return t;
 }
 function renderTabs(){
@@ -225,7 +228,7 @@ async function loadList(v){
 /* ---------- Detalle ---------- */
 function closeDetail(){
   token++;
-  currentId=null;detailTab='conversation';
+     currentId=null;detailTab='management';
   releaseImages();
   document.body.classList.remove('detail-open');
   $('detail-pane').hidden=true;
@@ -367,7 +370,7 @@ function agentComposer(t){
     picker.node);
 }
 function requesterActions(t){
-  if(me.agent)return null;
+  if(isAgent())return null;
   const items=[];
   if(t.status==='Resuelta'&&t.next_action_oid===me.oid){
     const ok=el('button',{type:'button',class:'btn primary',text:'Aceptar solución y cerrar',onclick:async()=>{
@@ -430,14 +433,15 @@ function agentControls(t){
   };
   return el('section',{class:'section'},
     el('h3',{class:'section-title',text:'Gestión'}),
-    el('div',{class:'manage'},
-      field('Estado',st),field('Responsable',as),field('Prioridad definida',pr),field('Fecha comprometida',du),
-      field('Responsable próxima acción',nao),field('Próxima acción',nan),field('Fecha límite acción',nad),
-      check('Derivada a desarrollo',dv)),
+    el('div',{class:'manage-grid'},
+      el('div',{class:'manage-col'},field('Estado',st),field('Responsable',as),check('Derivada a desarrollo',dv)),
+      el('div',{class:'manage-col'},field('Prioridad definida',pr),field('Fecha comprometida',du)),
+      el('div',{class:'manage-col'},field('Responsable próxima acción',nao),field('Próxima acción',nan),field('Fecha límite acción',nad))),
     el('h3',{class:'section-title spaced',text:'Clasificación'}),
-    el('div',{class:'manage'},
-      field('Tipo de solicitud',kd),field('Módulo',md),field('Contrato',ct),field('Departamento',dp),
-      field('Impacto',im),field('Urgencia del solicitante',ug)),
+    el('div',{class:'manage-grid'},
+      el('div',{class:'manage-col'},field('Tipo de solicitud',kd),field('Módulo',md)),
+      el('div',{class:'manage-col'},field('Contrato',ct),field('Departamento',dp)),
+      el('div',{class:'manage-col'},field('Impacto',im),field('Urgencia del solicitante',ug))),
     el('div',{class:'manage full'},field('Causa raíz',rc),field('Motivo de rechazo o cancelación',reason)),
     el('div',{class:'manage-actions'},save));
 }
@@ -446,11 +450,11 @@ function linksSection(t,links){
     el('div',{class:'link-row'},
       el('button',{type:'button',class:'link-btn',onclick:()=>openTicket(l.id).catch(e=>say(e.message,'error'))},
         el('span',{class:'ticket-id',text:`#${l.id}`}),el('span',{text:l.title}),badge(l.status)),
-      me.agent?el('button',{type:'button',class:'btn small',text:'Quitar',onclick:async()=>{
+      isAgent()?el('button',{type:'button',class:'btn small',text:'Quitar',onclick:async()=>{
         try{await api(`tickets/${t.id}/links/${l.id}`,'DELETE');await reload();}catch(e){say(e.message,'error');}
       }}):null)));
   let add=null;
-  if(me.agent){
+  if(isAgent()){
     const rel=el('input',{type:'text',inputmode:'numeric',placeholder:'N° de solicitud relacionada'});
     const btn=el('button',{type:'button',class:'btn small',text:'Vincular',onclick:async()=>{
       if(!/^\d{1,18}$/.test(rel.value.trim())){rel.focus();return;}
@@ -464,7 +468,7 @@ function linksSection(t,links){
     links.length?box:el('p',{class:'hint',text:'Sin solicitudes relacionadas.'}),add);
 }
 function subtasksSection(t,subtasks){
-  if(!me.agent)return null;
+  if(!isAgent())return null;
   const items=subtasks.map(s=>{
     const cb=el('input',{type:'checkbox',checked:s.done,onchange:async()=>{
       try{await api(`subtasks/${s.id}`,'PATCH',{done:cb.checked});await reload();}catch(e){say(e.message,'error');cb.checked=!cb.checked;}
@@ -486,7 +490,7 @@ function subtasksSection(t,subtasks){
     el('div',{class:'inline-form'},inp,btn));
 }
 function timeSection(t,logs,total){
-  if(!me.agent)return null;
+  if(!isAgent())return null;
   const items=logs.map(l=>el('div',{class:'time-row'},
     el('span',{text:fmtDay(l.work_date)}),
     el('strong',{text:`${l.minutes} min`}),
@@ -496,7 +500,9 @@ function timeSection(t,logs,total){
     }})));
   const min=el('input',{type:'number',min:'1',max:'1440',placeholder:'Minutos','aria-label':'Minutos trabajados'});
   const note=el('input',{type:'text',maxlength:'500',placeholder:'Detalle del trabajo','aria-label':'Detalle'});
-  const date=el('input',{type:'date','aria-label':'Fecha del trabajo'});
+  const today=new Date();
+  const todayStr=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+  const date=el('input',{type:'date','aria-label':'Fecha del trabajo',value:todayStr});
   const btn=el('button',{type:'button',class:'btn small',text:'Registrar',onclick:async()=>{
     const minutes=Number(min.value);
     if(!Number.isInteger(minutes)||minutes<1||minutes>1440){say('Indica entre 1 y 1440 minutos.','error');min.focus();return;}
@@ -530,9 +536,9 @@ function detailView(data,urls){
   const convo=el('section',{class:'section'},
     el('h3',{class:'section-title',text:`Conversación (${plural(messages.length,'mensaje','mensajes')})`}),
     messages.length?el('div',{class:'messages'},...messages.map(m=>messageView(m,urls))):el('p',{class:'hint',text:'Sin mensajes todavía.'}));
-  const conversationPanel=el('div',{class:'detail-panel'},desc,pics,convo,me.agent?agentComposer(t):requesterComposer(t));
+  const conversationPanel=el('div',{class:'detail-panel'},desc,pics,convo,isAgent()?agentComposer(t):requesterComposer(t));
   const managementItems=[];
-  if(me.agent)managementItems.push(agentControls(t));
+  if(isAgent())managementItems.push(agentControls(t));
   else{
     const cls=classificationItems(t);
     if(cls.length)managementItems.push(el('section',{class:'section'},el('h3',{class:'section-title',text:'Clasificación'}),el('div',{class:'meta'},...cls)));
@@ -545,16 +551,16 @@ function detailView(data,urls){
     el('h3',{class:'section-title',text:`Historial (${plural(history.length,'registro','registros')})`}),
     history.length?timeline(history):el('p',{class:'event-when',text:'Sin acciones registradas.'}));
   const tabs=[
-    ['conversation','Conversación',conversationPanel],
-    ['management','Gestión y clasificación',managementPanel]
+    ['management','Gestión y clasificación',managementPanel],
+    ['conversation','Conversación',conversationPanel]
   ];
-  if(me.agent){
+  if(isAgent()){
     tabs.push(['hours','Registro de horas',el('div',{class:'detail-panel'},timeSection(t,data.timeLogs||[],data.totalMinutes||0))]);
     tabs.push(['related','Solicitudes relacionadas',el('div',{class:'detail-panel'},linksSection(t,data.links||[]))]);
     tabs.push(['subtasks','Subtareas',el('div',{class:'detail-panel'},subtasksSection(t,data.subtasks||[]))]);
   }else tabs.push(['related','Solicitudes relacionadas',el('div',{class:'detail-panel'},linksSection(t,data.links||[]))]);
   tabs.push(['history','Historial',el('div',{class:'detail-panel'},hist)]);
-  if(!tabs.some(([k])=>k===detailTab))detailTab='conversation';
+  if(!tabs.some(([k])=>k===detailTab))detailTab='management';
   const panels={};
   for(const [key,,panel] of tabs){panel.hidden=key!==detailTab;panels[key]=panel;}
   const tabbar=el('div',{class:'detail-tabs',role:'tablist','aria-label':'Secciones de la solicitud'});
@@ -669,7 +675,7 @@ async function loadKb(){
       el('h3',{text:a.title}),
       el('div',{class:'meta'},a.application?metaItem('Aplicación',a.application):null,metaItem('Autor',a.created_by_name),metaItem('Actualizado',fullDate(a.updated_at))),
       el('p',{class:'description',text:a.content}));
-    if(!(me.agent||me.admin))return viewMode;
+         if(!(isAgent()||isAdmin()))return viewMode;
     const title=el('input',{type:'text',maxlength:'160',value:a.title});
     const application=el('input',{type:'text',maxlength:'100',value:a.application||''});
     const content=el('textarea',{rows:'8',maxlength:'20000'});
@@ -690,7 +696,7 @@ async function loadKb(){
       el('button',{type:'button',class:'btn small',text:'Editar',onclick:()=>{editForm.hidden=!editForm.hidden;}}),del));
     return el('div',{},viewMode,editForm);
   }
-  if(me.agent||me.admin){
+  if(isAgent()||isAdmin()){
     const title=el('input',{type:'text',maxlength:'160',placeholder:'Título del artículo'});
     const application=el('input',{type:'text',maxlength:'100',placeholder:'Aplicación (opcional)'});
     const content=el('textarea',{rows:'4',maxlength:'20000',placeholder:'Procedimiento o solución'});
@@ -714,7 +720,7 @@ function adminHint(text){
 }
 async function refreshMe(){
   me=await api('me');
-  const who=[me.name,me.email,me.agent?'Desarrollador':me.admin?'Administrador':'Solicitante'].filter(Boolean).join(' · ');
+  const who=[me.name,me.email,isAgent()?'Desarrollador':isAdmin()?'Administrador':'Solicitante'].filter(Boolean).join(' · ');
   $('identity').textContent=who;
   $('identity').title=who;
   $('avatar').textContent=initials(me.name);
@@ -976,7 +982,7 @@ $('new-ticket').onsubmit=async e=>{
     const created=await api('tickets','POST',body);
     closeNew();
     say(`Solicitud #${created.id} registrada.`,'ok');
-    if(!['mine','history','response','validation','all','unassigned','assigned','action','waiting','scheduled'].includes(view))view=me.agent?'all':'mine';
+    if(!['mine','history','response','validation','all','unassigned','assigned','action','waiting','scheduled'].includes(view))view=isAgent()?'all':'mine';
     await loadList(view);
     await openTicket(created.id);
   }catch(err){say(err.message,'error');}
@@ -996,7 +1002,12 @@ async function init(){
     cfg=await api('config');
     $('new-btn').hidden=false;
     $('status-filter').replaceChildren(el('option',{value:'',text:'Todos los estados'}),...cfg.statuses.map(s=>el('option',{value:s,text:s})));
-    view=me.agent?'all':me.admin?'users':'mine';
+    if(isAdmin()){
+      const va=$('view-as');
+      va.hidden=false;
+      va.onchange=()=>{viewAs=va.value||null;renderTabs();const first=tabsFor()[0];if(first){view=first;loadView(view).catch(e=>say(e.message,'error'));}};
+    }
+    view=isAgent()?'all':isAdmin()?'users':'mine';
     const ctx=await app.getContext();
     const sub=ctx.page?.subPageId;
     await loadView(view);
