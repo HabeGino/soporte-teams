@@ -374,20 +374,31 @@ function requesterActions(t){
   const items=[];
   const pendingValidation=t.status==='Resuelta'&&String(t.next_action_oid)===String(me.oid);
   if(pendingValidation){
-    const ok=el('button',{type:'button',class:'btn primary',text:'Aceptar Solución',onclick:async()=>{
-      ok.disabled=true;
+    const ok=el('button',{type:'button',class:'btn primary',text:'Aceptar Solución'});
+    const reject=el('button',{type:'button',class:'btn danger',text:'Rechazar Solución'});
+    const row=el('div',{class:'action-line'},ok,reject);
+    const confirmAccept=el('button',{type:'button',class:'btn primary',text:'Confirmar aceptación',onclick:async()=>{
+      confirmAccept.disabled=true;
       try{await api(`tickets/${t.id}/accept`,'POST',{});say('Solicitud cerrada. Gracias por tu confirmación.','ok');await reload();}
-      catch(e){say(e.message,'error');ok.disabled=false;}
+      catch(e){say(e.message,'error');confirmAccept.disabled=false;}
     }});
-    const rejectReason=el('input',{type:'text',maxlength:'1000',placeholder:'Motivo del rechazo de la solución'});
-    const reject=el('button',{type:'button',class:'btn danger',text:'Rechazar Solución',onclick:async()=>{
+    const acceptBox=el('div',{hidden:true},
+      el('p',{class:'hint',text:'¿Confirmas que aceptas la solución? La solicitud se cerrará.'}),
+      el('div',{class:'action-line'},confirmAccept,el('button',{type:'button',class:'btn',text:'Cancelar',onclick:()=>{acceptBox.hidden=true;row.hidden=false;}})));
+    const rejectReason=el('input',{type:'text',maxlength:'1000',placeholder:'Motivo del rechazo de la solución','aria-label':'Motivo del rechazo de la solución'});
+    const confirmReject=el('button',{type:'button',class:'btn danger',text:'Confirmar rechazo',onclick:async()=>{
       if(!rejectReason.value.trim()){rejectReason.focus();say('Indica el motivo del rechazo.','error');return;}
-      reject.disabled=true;
+      confirmReject.disabled=true;
       try{await api(`tickets/${t.id}/reopen`,'POST',{reason:rejectReason.value.trim()});say('Solución rechazada. La solicitud vuelve a atención.','ok');await reload();}
-      catch(e){say(e.message,'error');reject.disabled=false;}
+      catch(e){say(e.message,'error');confirmReject.disabled=false;}
     }});
-    items.push(el('div',{class:'action-line'},ok,reject));
-    items.push(el('div',{class:'action-line'},rejectReason));
+    const rejectBox=el('div',{hidden:true},
+      el('p',{class:'hint',text:'Indica el motivo del rechazo. La solicitud volverá a atención.'}),
+      el('div',{class:'action-line'},rejectReason),
+      el('div',{class:'action-line'},confirmReject,el('button',{type:'button',class:'btn',text:'Cancelar',onclick:()=>{rejectBox.hidden=true;row.hidden=false;rejectReason.value='';}})));
+    ok.onclick=()=>{row.hidden=true;rejectBox.hidden=true;acceptBox.hidden=false;};
+    reject.onclick=()=>{row.hidden=true;acceptBox.hidden=true;rejectBox.hidden=false;rejectReason.focus();};
+    items.push(row,acceptBox,rejectBox);
   }
   const reason=el('input',{type:'text',maxlength:'1000',placeholder:t.status==='Resuelta'?'Motivo de la reapertura':'Motivo de la cancelación'});
   if(isTerminal(t.status)||t.status==='Resuelta'){
@@ -961,10 +972,7 @@ $('new-btn').onclick=openNew;
 $('close-new').onclick=closeNew;
 $('cancel-new').onclick=closeNew;
 $('new-overlay').onclick=e=>{if(e.target===$('new-overlay'))closeNew();};
-$('refresh').onclick=()=>{
-  const v=view,id=currentId;
-  loadView(v).then(()=>{if(id)return openTicket(id);}).catch(e=>say(e.message,'error'));
-};
+$('refresh').onclick=()=>{location.reload();};
 $('search').oninput=renderList;
 $('status-filter').onchange=renderList;
 $('app-filter').onchange=renderList;
