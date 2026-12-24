@@ -366,7 +366,7 @@ app.get('/api/tickets',async(req,res)=>{
  const v=String(req.query.view||req.query.scope||'');
  const me=req.user;
  let rows=[];
- if(v==='all'){if(!me.agent&&!me.admin)return res.status(403).json({error:'Solo desarrolladores'});({rows}=await pool.query('SELECT * FROM tickets ORDER BY id DESC LIMIT 200'));}
+ if(v==='all'){if(!me.agent&&!me.admin)return res.status(403).json({error:'Solo desarrolladores'});({rows}=await pool.query('SELECT * FROM tickets WHERE status=ANY($1) ORDER BY array_position($1::text[],status), id DESC LIMIT 200',[requesterOpenStatuses]));}
  else if(v==='unassigned'){if(!me.agent)return res.status(403).json({error:'Solo desarrolladores'});({rows}=await pool.query('SELECT * FROM tickets WHERE assignee_oid IS NULL AND status=ANY($1) ORDER BY id DESC LIMIT 200',[activeStatuses]));}
  else if(v==='assigned'){if(!me.agent)return res.status(403).json({error:'Solo desarrolladores'});({rows}=await pool.query('SELECT * FROM tickets WHERE assignee_oid=$1 AND status=ANY($2) ORDER BY id DESC LIMIT 200',[me.oid,activeStatuses]));}
  else if(v==='action'){if(!me.agent)return res.status(403).json({error:'Solo desarrolladores'});({rows}=await pool.query('SELECT * FROM tickets WHERE next_action_oid=$1 AND status=ANY($2) ORDER BY next_action_due NULLS LAST, id DESC LIMIT 200',[me.oid,activeStatuses]));}
@@ -389,7 +389,7 @@ app.get('/api/ticket-counts',async(req,res)=>{
   return res.json({mine:mine.rows[0].n,response:response.rows[0].n,validation:validation.rows[0].n});
  }
  const [all,unassigned,assigned,action,waiting,scheduled,mine,response,validation]=await Promise.all([
-  pool.query('SELECT count(*)::int AS n FROM tickets'),
+  pool.query('SELECT count(*)::int AS n FROM tickets WHERE status=ANY($1)',[requesterOpenStatuses]),
   pool.query('SELECT count(*)::int AS n FROM tickets WHERE assignee_oid IS NULL AND status=ANY($1)',[activeStatuses]),
   pool.query('SELECT count(*)::int AS n FROM tickets WHERE assignee_oid=$1 AND status=ANY($2)',[me.oid,activeStatuses]),
   pool.query('SELECT count(*)::int AS n FROM tickets WHERE next_action_oid=$1 AND status=ANY($2)',[me.oid,activeStatuses]),
