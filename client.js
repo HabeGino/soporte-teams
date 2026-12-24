@@ -111,7 +111,7 @@ function tabsFor(){
 }
 function renderTabs(){
   const nav=$('nav');
-  nav.replaceChildren(...tabsFor().map(k=>el('button',{type:'button',class:'tab',role:'tab','aria-selected':view===k?'true':'false',text:navCounts[k]?`${NAV_LABELS[k]} (${navCounts[k]})`:NAV_LABELS[k],
+  nav.replaceChildren(...tabsFor().map(k=>el('button',{type:'button',class:'tab',role:'tab','aria-selected':view===k?'true':'false',text:(navCounts[k]||['mine','response','validation'].includes(k)&&navCounts[k]===0)?`${NAV_LABELS[k]} (${navCounts[k]})`:NAV_LABELS[k],
     onclick:()=>loadView(k).catch(e=>say(e.message,'error'))})));
 }
 function showListPane(){
@@ -372,17 +372,26 @@ function agentComposer(t){
 function requesterActions(t){
   if(isAgent())return null;
   const items=[];
-  if(t.status==='Resuelta'&&t.next_action_oid===me.oid){
-    const ok=el('button',{type:'button',class:'btn primary',text:'Aceptar solución y cerrar',onclick:async()=>{
+  const pendingValidation=t.status==='Resuelta'&&String(t.next_action_oid)===String(me.oid);
+  if(pendingValidation){
+    const ok=el('button',{type:'button',class:'btn primary',text:'Aceptar Solución',onclick:async()=>{
       ok.disabled=true;
       try{await api(`tickets/${t.id}/accept`,'POST',{});say('Solicitud cerrada. Gracias por tu confirmación.','ok');await reload();}
       catch(e){say(e.message,'error');ok.disabled=false;}
     }});
-    items.push(el('div',{class:'action-line'},ok));
+    const rejectReason=el('input',{type:'text',maxlength:'1000',placeholder:'Motivo del rechazo de la solución'});
+    const reject=el('button',{type:'button',class:'btn danger',text:'Rechazar Solución',onclick:async()=>{
+      if(!rejectReason.value.trim()){rejectReason.focus();say('Indica el motivo del rechazo.','error');return;}
+      reject.disabled=true;
+      try{await api(`tickets/${t.id}/reopen`,'POST',{reason:rejectReason.value.trim()});say('Solución rechazada. La solicitud vuelve a atención.','ok');await reload();}
+      catch(e){say(e.message,'error');reject.disabled=false;}
+    }});
+    items.push(el('div',{class:'action-line'},ok,reject));
+    items.push(el('div',{class:'action-line'},rejectReason));
   }
   const reason=el('input',{type:'text',maxlength:'1000',placeholder:t.status==='Resuelta'?'Motivo de la reapertura':'Motivo de la cancelación'});
   if(isTerminal(t.status)||t.status==='Resuelta'){
-    if(t.status==='Resuelta'){
+    if(t.status==='Resuelta'&&!pendingValidation){
       const btn=el('button',{type:'button',class:'btn',text:'Reabrir solicitud',onclick:async()=>{
         if(!reason.value.trim()){reason.focus();say('Indica el motivo de la reapertura.','error');return;}
         btn.disabled=true;
@@ -598,6 +607,7 @@ async function openTicket(id){
     }catch(e){say(e.message,'error');}
   }
   if(my!==token)return;
+  if(!isAgent()&&data.ticket.status==='Resuelta'&&String(data.ticket.next_action_oid)===String(me.oid))detailTab='management';
   body.replaceChildren(...detailView(data,urls));
   const tabBody=$('detail-tab-body');if(tabBody)tabBody.scrollTop=0;
 }

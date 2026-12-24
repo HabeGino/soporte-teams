@@ -17,6 +17,7 @@ const pool=new pg.Pool({connectionString:DATABASE_URL});
 const statuses=['Recibida','Asignada','En atención','Esperando al solicitante','En espera externa','Programada','Resuelta','Cerrada','Rechazada','Cancelada'];
 const terminal=new Set(['Cerrada','Rechazada','Cancelada']);
 const activeStatuses=statuses.filter(s=>!terminal.has(s));
+const requesterOpenStatuses=statuses.filter(s=>!terminal.has(s)&&s!=='Resuelta');
 const kinds=['Incidente','Consulta','Acceso','Configuración','Corrección de datos','Mejora'];
 const impacts=['Individual','Grupal','Departamental','General'];
 const levels=['Baja','Media','Alta','Crítica'];
@@ -379,7 +380,14 @@ app.get('/api/tickets',async(req,res)=>{
 });
 app.get('/api/ticket-counts',async(req,res)=>{
  const me=req.user;
- if(!me.agent)return res.json({});
+ if(!me.agent){
+  const [mine,response,validation]=await Promise.all([
+   pool.query('SELECT count(*)::int AS n FROM tickets WHERE requester_oid=$1 AND status=ANY($2)',[me.oid,requesterOpenStatuses]),
+   pool.query("SELECT count(*)::int AS n FROM tickets WHERE requester_oid=$1 AND next_action_oid=$1 AND status='Esperando al solicitante'",[me.oid]),
+   pool.query("SELECT count(*)::int AS n FROM tickets WHERE requester_oid=$1 AND next_action_oid=$1 AND status='Resuelta'",[me.oid])
+  ]);
+  return res.json({mine:mine.rows[0].n,response:response.rows[0].n,validation:validation.rows[0].n});
+ }
  const [all,unassigned,assigned,action,waiting,scheduled]=await Promise.all([
   pool.query('SELECT count(*)::int AS n FROM tickets'),
   pool.query('SELECT count(*)::int AS n FROM tickets WHERE assignee_oid IS NULL AND status=ANY($1)',[activeStatuses]),
@@ -551,10 +559,13 @@ app.post('/api/tickets/:id/messages',async(req,res)=>{
    const to=t.assignee_oid?[t.assignee_oid]:enabledAgents().map(a=>a.oid);
    if(t.next_action_oid===req.user.oid){
     kind='requester_reply';eventMsg='Respuesta del solicitante.';
-    if(t.assignee_oid){next=t.assignee_oid;if(['Esperando al solicitante','Resuelta'].includes(t.status))status='En atención';}
-    else{next=null;if(['Esperando al solicitante','Resuelta'].includes(t.status))status='Recibida';}
-    note=null;nextDue=null;
-    if(t.status==='Resuelta')resolved=null;
+    if(t.status==='Esperando al solicitante'){
+     status='En atención';next=null;note=null;nextDue=null;
+    }else if(t.status==='Resuelta'){
+     status=t.assignee_oid?'En atención':'Recibida';next=t.assignee_oid||null;note=null;nextDue=null;resolved=null;
+    }else{
+     next=t.assignee_oid||null;note=null;nextDue=null;
+    }
     notif.push(...to.map(oid=>[oid,'ticketRequesterReply',`El solicitante respondió en la solicitud #${t.id}.`,'requester_reply']));
    }else{
     kind='comment';eventMsg='Comentario del solicitante.';
@@ -620,7 +631,8 @@ app.post('/api/tickets/:id/reopen',async(req,res)=>{
   const next=t.assignee_oid||null;
   await db.query('UPDATE tickets SET status=$1,resolved_at=NULL,closed_at=NULL,reopened_count=reopened_count+1,next_action_oid=$2,next_action_note=$3,next_action_due=NULL,updated_at=now(),first_response_at=COALESCE(first_response_at,now()) WHERE id=$4',[status,next,'Solicitud reabierta: '+reason.slice(0,200),t.id]);
   await logStatus(db,t.id,status);
-  await event(db,t,req.user,'updated',`Solicitud reabierta.\nMotivo: ${reason}`);
+  const rejected=req.user.oid===t.requester_oid&&t.status==='Resuelta';
+  await event(db,t,req.user,'updated',`${rejected?'Solución rechazada por el solicitante.':'Solicitud reabierta.'}\nMotivo: ${reason}`);
   const recipients=req.user.oid===t.requester_oid?(t.assignee_oid?[t.assignee_oid]:enabledAgents().map(a=>a.oid)):[t.requester_oid];
   await notify(db,t,recipients,'ticketReopened',`Solicitud #${t.id} reabierta.`,req.user.oid,'reopened');
   return {code:200};
