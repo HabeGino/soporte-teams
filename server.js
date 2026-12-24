@@ -388,15 +388,18 @@ app.get('/api/ticket-counts',async(req,res)=>{
   ]);
   return res.json({mine:mine.rows[0].n,response:response.rows[0].n,validation:validation.rows[0].n});
  }
- const [all,unassigned,assigned,action,waiting,scheduled]=await Promise.all([
+ const [all,unassigned,assigned,action,waiting,scheduled,mine,response,validation]=await Promise.all([
   pool.query('SELECT count(*)::int AS n FROM tickets'),
   pool.query('SELECT count(*)::int AS n FROM tickets WHERE assignee_oid IS NULL AND status=ANY($1)',[activeStatuses]),
   pool.query('SELECT count(*)::int AS n FROM tickets WHERE assignee_oid=$1 AND status=ANY($2)',[me.oid,activeStatuses]),
   pool.query('SELECT count(*)::int AS n FROM tickets WHERE next_action_oid=$1 AND status=ANY($2)',[me.oid,activeStatuses]),
   pool.query('SELECT count(*)::int AS n FROM tickets WHERE next_action_oid=requester_oid AND status=ANY($1)',[activeStatuses]),
-  pool.query("SELECT count(*)::int AS n FROM tickets WHERE status='Programada'")
+  pool.query("SELECT count(*)::int AS n FROM tickets WHERE status='Programada'"),
+  pool.query('SELECT count(*)::int AS n FROM tickets WHERE requester_oid=$1 AND status=ANY($2)',[me.oid,requesterOpenStatuses]),
+  pool.query("SELECT count(*)::int AS n FROM tickets WHERE requester_oid=$1 AND next_action_oid=$1 AND status='Esperando al solicitante'",[me.oid]),
+  pool.query("SELECT count(*)::int AS n FROM tickets WHERE requester_oid=$1 AND next_action_oid=$1 AND status='Resuelta'",[me.oid])
  ]);
- res.json({all:all.rows[0].n,unassigned:unassigned.rows[0].n,assigned:assigned.rows[0].n,action:action.rows[0].n,waiting:waiting.rows[0].n,scheduled:scheduled.rows[0].n});
+ res.json({all:all.rows[0].n,unassigned:unassigned.rows[0].n,assigned:assigned.rows[0].n,action:action.rows[0].n,waiting:waiting.rows[0].n,scheduled:scheduled.rows[0].n,mine:mine.rows[0].n,response:response.rows[0].n,validation:validation.rows[0].n});
 });
 app.get('/api/tickets/:id',async(req,res)=>{
  if(!validId(req.params.id))return res.status(400).json({error:'ID inválido'});
